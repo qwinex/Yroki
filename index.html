@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Расписание">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1b1730">
+<title>Расписание</title>
+<style>
+:root{
+  --bg:#1b1730; --text:#1d1a33; --muted:#5d5880; --accent:#5b3df5; --line:rgba(29,26,51,.14);
+  --card1:#e6d8ff; --card2:#b9c8ff; --now:rgba(255,255,255,.55); --field:rgba(255,255,255,.7);
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{--text:#f1eeff; --muted:#b4aedb; --accent:#a893ff; --line:rgba(241,238,255,.16);
+  --card1:#3a2a7a; --card2:#25326e; --now:rgba(255,255,255,.12); --field:rgba(255,255,255,.1);}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:16px/1.35 -apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top,0px) 14px env(safe-area-inset-bottom,0px);
+  -webkit-text-size-adjust:100%;
+}
+.wrap{max-width:520px;margin:0 auto;padding:18px 0 28px}
+.card{
+  background:linear-gradient(135deg,var(--card1),var(--card2));
+  border-radius:28px;padding:22px 22px 24px;
+}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+h1{font-size:25px;line-height:1.15;margin:0;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:6px 0 0;font-size:15px}
+.icon{
+  flex:none;border:0;background:var(--field);color:var(--text);
+  width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer;
+}
+.icon:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar{height:6px;border-radius:3px;background:var(--line);margin:18px 0 6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .6s}
+ul{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+li{display:flex;gap:10px;padding:8px 10px;border-radius:12px;border-left:4px solid var(--accent)}
+li.now{background:var(--now)}
+li.past{opacity:.5}
+li .n{font-weight:700;color:var(--accent);min-width:12px}
+li .s{font-weight:600;overflow-wrap:anywhere}
+li .t{color:var(--muted);font-size:13px}
+.empty{color:var(--muted);margin:16px 0 0}
+.edit{margin-top:16px}
+.tabs{display:flex;gap:6px;margin:0 0 14px;flex-wrap:wrap}
+.tabs button{
+  border:0;border-radius:999px;padding:8px 14px;background:var(--field);color:var(--text);
+  font:inherit;font-size:14px;cursor:pointer;
+}
+.tabs button.on{background:var(--accent);color:#fff}
+.row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.row input{
+  font:inherit;color:var(--text);background:var(--field);border:0;border-radius:10px;padding:10px;min-width:0;
+}
+.row .name{grid-column:1/2}
+.row .del{grid-column:2/3;border:0;border-radius:10px;background:var(--field);color:var(--text);width:42px;font-size:18px;cursor:pointer}
+.row .times{grid-column:1/3;display:flex;gap:8px;align-items:center}
+.row .times input{flex:1}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{
+  border:0;border-radius:12px;padding:11px 14px;background:var(--accent);color:#fff;font:inherit;font-size:14px;cursor:pointer;
+}
+.actions button.alt{background:var(--field);color:var(--text)}
+[hidden]{display:none!important}
+@media (max-width:420px){ul{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="top">
+      <div>
+        <h1 id="title">…</h1>
+        <p class="sub" id="next"></p>
+      </div>
+      <button class="icon" id="toggle" aria-label="Редактировать расписание">✎</button>
+    </div>
+    <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+    <div id="view">
+      <ul id="list"></ul>
+      <p class="empty" id="none" hidden></p>
+    </div>
+    <div class="edit" id="edit" hidden>
+      <div class="tabs" id="tabs"></div>
+      <div id="rows"></div>
+      <div class="actions">
+        <button id="add">Добавить урок</button>
+        <button class="alt" id="copy">Скопировать на все дни</button>
+        <button class="alt" id="reset">Сбросить всё</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY = 'schedule-v1';
+const DAY_NAMES = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+const DAY_ORDER = [1,2,3,4,5,6];
+
+const SAMPLE = [
+  ['вероятность и статистика','08:30','09:10'],
+  ['информатика','09:25','10:05'],
+  ['литература','10:20','11:00'],
+  ['физика','11:15','11:55'],
+  ['история','13:05','13:45'],
+  ['обзр','13:55','14:35']
+];
+
+function defaults(){
+  const days = {};
+  DAY_ORDER.forEach(d => days[d] = d === 6 ? [] : SAMPLE.map(([name,start,end]) => ({name,start,end})));
+  return {days};
+}
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.days) return s;
+  }catch(e){}
+  return defaults();
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+}
+
+let state = load();
+let editing = false;
+let editDay = new Date().getDay() || 1;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toMin = t => { const [h,m] = (t||'0:0').split(':').map(Number); return (h||0)*60 + (m||0); };
+const plural = n => {
+  const a = n % 10, b = n % 100;
+  return (a === 1 && b !== 11) ? 'мин' : 'мин';
+};
+
+function sortedLessons(day){
+  return (state.days[day] || [])
+    .map((l,i) => ({...l, i}))
+    .filter(l => l.start && l.end)
+    .sort((a,b) => toMin(a.start) - toMin(b.start));
+}
+
+function status(list, nowMin){
+  if (!list.length) return null;
+  const first = list[0], last = list[list.length-1];
+  if (nowMin < toMin(first.start)){
+    return {title:`До уроков · ещё ${Math.ceil(toMin(first.start)-nowMin)} мин`, next:first, idx:-1, from:null, to:toMin(first.start), cur:-1};
+  }
+  for (let k=0;k<list.length;k++){
+    const s = toMin(list[k].start), e = toMin(list[k].end);
+    if (nowMin >= s && nowMin < e){
+      const nxt = list[k+1];
+      return {title:`${k+1} урок · ещё ${Math.ceil(e-nowMin)} мин`, next:nxt||null, cur:k, from:s, to:e};
+    }
+    const nxt = list[k+1];
+    if (nxt && nowMin >= e && nowMin < toMin(nxt.start)){
+      return {title:`Перемена · ещё ${Math.ceil(toMin(nxt.start)-nowMin)} мин`, next:nxt, cur:-1, from:e, to:toMin(nxt.start)};
+    }
+  }
+  return {title:'Уроки закончились', next:null, cur:-1, done:true};
+}
+
+function renderView(){
+  const now = new Date();
+  const nowMin = now.getHours()*60 + now.getMinutes() + now.getSeconds()/60;
+  const day = now.getDay();
+  const list = sortedLessons(day);
+  const none = $('none');
+  const ul = $('list');
+
+  if (!list.length){
+    $('title').textContent = day === 0 ? 'Сегодня выходной' : 'Сегодня уроков нет';
+    $('next').textContent = 'Нажми ✎, чтобы добавить расписание';
+    $('barWrap').hidden = true;
+    ul.innerHTML = '';
+    none.hidden = true;
+    return;
+  }
+  const st = status(list, nowMin);
+  $('title').textContent = st.title;
+  if (st.next){
+    const k = list.indexOf(st.next) + 1;
+    $('next').textContent = `Дальше: ${k} урок · ${st.next.name} в ${st.next.start}`;
+  } else {
+    $('next').textContent = st.done ? 'Хорошего вечера' : 'Это последний урок';
+  }
+  if (st.from != null && st.to != null){
+    $('barWrap').hidden = false;
+    const p = Math.min(100, Math.max(0, (nowMin - st.from) / (st.to - st.from) * 100));
+    $('bar').style.width = p + '%';
+  } else {
+    $('barWrap').hidden = true;
+  }
+  ul.innerHTML = list.map((l,k) => {
+    const cls = st.cur === k ? 'now' : (toMin(l.end) <= nowMin ? 'past' : '');
+    return `<li class="${cls}"><span class="n">${k+1}</span><span><span class="s">${esc(l.name || 'без названия')}</span><br><span class="t">${esc(l.start)}–${esc(l.end)}</span></span></li>`;
+  }).join('');
+}
+
+function renderEdit(){
+  $('tabs').innerHTML = DAY_ORDER.map(d =>
+    `<button data-day="${d}" class="${d===editDay?'on':''}">${DAY_NAMES[d]}</button>`).join('');
+  const rows = state.days[editDay] || [];
+  $('rows').innerHTML = rows.length ? rows.map((l,i) => `
+    <div class="row" data-i="${i}">
+      <input class="name" data-f="name" value="${esc(l.name)}" placeholder="Предмет" aria-label="Предмет">
+      <button class="del" data-del="${i}" aria-label="Удалить урок">✕</button>
+      <div class="times">
+        <input type="time" data-f="start" value="${esc(l.start)}" aria-label="Начало">
+        <span>–</span>
+        <input type="time" data-f="end" value="${esc(l.end)}" aria-label="Конец">
+      </div>
+    </div>`).join('') : '<p class="empty">В этот день уроков нет. Добавь первый урок.</p>';
+}
+
+$('toggle').onclick = () => {
+  editing = !editing;
+  $('view').hidden = editing;
+  $('edit').hidden = !editing;
+  $('toggle').textContent = editing ? '✓' : '✎';
+  $('toggle').setAttribute('aria-label', editing ? 'Готово' : 'Редактировать расписание');
+  if (editing) renderEdit(); else renderView();
+};
+$('tabs').onclick = e => {
+  const b = e.target.closest('button[data-day]');
+  if (!b) return;
+  editDay = Number(b.dataset.day);
+  renderEdit();
+};
+$('rows').oninput = e => {
+  const row = e.target.closest('.row');
+  if (!row || !e.target.dataset.f) return;
+  state.days[editDay][Number(row.dataset.i)][e.target.dataset.f] = e.target.value;
+  save();
+};
+$('rows').onclick = e => {
+  const b = e.target.closest('button[data-del]');
+  if (!b) return;
+  state.days[editDay].splice(Number(b.dataset.del), 1);
+  save(); renderEdit();
+};
+$('add').onclick = () => {
+  const rows = state.days[editDay] = state.days[editDay] || [];
+  const prev = rows[rows.length-1];
+  const start = prev ? prev.end : '08:30';
+  const end = (() => { const m = toMin(start) + 40; return String(Math.floor(m/60)%24).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); })();
+  rows.push({name:'', start, end});
+  save(); renderEdit();
+};
+$('copy').onclick = () => {
+  const src = JSON.stringify(state.days[editDay] || []);
+  DAY_ORDER.forEach(d => { if (d !== editDay && d !== 6) state.days[d] = JSON.parse(src); });
+  save();
+  $('copy').textContent = 'Скопировано на Пн–Пт';
+  setTimeout(() => $('copy').textContent = 'Скопировать на все дни', 1800);
+};
+$('reset').onclick = () => {
+  if (!$('reset').dataset.sure){
+    $('reset').dataset.sure = '1';
+    $('reset').textContent = 'Нажми ещё раз для сброса';
+    setTimeout(() => { delete $('reset').dataset.sure; $('reset').textContent = 'Сбросить всё'; }, 3000);
+    return;
+  }
+  state = defaults(); save();
+  delete $('reset').dataset.sure; $('reset').textContent = 'Сбросить всё';
+  renderEdit();
+};
+
+renderView();
+setInterval(() => { if (!editing) renderView(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !editing) renderView(); });
+</script>
+</body>
+</html>
